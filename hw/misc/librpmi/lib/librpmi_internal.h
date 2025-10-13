@@ -1,4 +1,4 @@
- /*
+/*
  * SPDX-License-Identifier: BSD-2-Clause
  *
  * Copyright (c) 2024 Ventana Micro Systems
@@ -82,6 +82,4 @@
 	((x / _m) * _m);		\
 })
 
-#endif
-
-
+#endif /* __LIBRPMI_INTERNAL_H__ */

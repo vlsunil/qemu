@@ -42,10 +42,10 @@ struct rpmi_context {
 	/** Temporary acknowledgment message */
 	struct rpmi_message *ack_msg;
 
-	/** Base serivce group */
+	/** Base serivice group */
 	struct rpmi_service_group *base_group;
 
-	/** System MSI serivce group */
+	/** System MSI serivice group */
 	struct rpmi_service_group *sysmsi_group;
 };
 
