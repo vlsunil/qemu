@@ -43,6 +43,20 @@
 #define ACPI_BUILD_TABLE_SIZE             0x20000
 #define ACPI_BUILD_INTC_ID(socket, index) ((socket << 24) | (index))
 
+/*
+ * ACPI Device Graph UUID (UEFI DSD-Guide) and the RISC-V Trace ACPI Graph
+ * UUID identifying a directional Master/Slave graph link, matching the
+ * Linux kernel's rvtrace_graph_guid (drivers/acpi/property.c).
+ */
+#define ACPI_DEVICE_GRAPH_UUID  "AB02A46B-74C7-45A2-BD68-F7D344EF2153"
+#define RISCV_TRACE_GRAPH_UUID  "42E66F8F-50FE-4EED-9897-CDEED26ECD77"
+#define ACPI_GRAPH_LINK_SLAVE   0
+#define ACPI_GRAPH_LINK_MASTER  1
+
+#define RISCV_TRACE_DEV_HID     "RSCV0007"
+/* Matches the DT "reg" size create_fdt_rvtrace() uses for these nodes. */
+#define RISCV_TRACE_REG_SIZE    0x100
+
 typedef struct AcpiBuildState {
     /* Copy of table in RAM (for patching) */
     MemoryRegion *table_mr;
@@ -115,6 +129,103 @@ static void riscv_acpi_madt_add_rintc(uint32_t uid,
     }
 }
 
+/*
+ * Locate the RISCVCPU for CPU 'uid', using the same socket/local-id
+ * derivation as riscv_acpi_madt_add_rintc(), and return its trace
+ * encoder object, or NULL if none was created (e.g. under KVM).
+ */
+static Object *riscv_acpi_get_trencoder(RISCVVirtState *s, MachineState *ms,
+                                        const CPUArchIdList *arch_ids,
+                                        int uid)
+{
+    uint32_t socket_id = arch_ids->cpus[uid].props.node_id;
+    uint32_t local_cpu_id = (arch_ids->cpus[uid].arch_id -
+                             riscv_socket_first_hartid(ms, socket_id)) %
+                             riscv_socket_hart_count(ms, socket_id);
+
+    return s->soc[socket_id].harts[local_cpu_id].trencoder;
+}
+
+/*
+ * Build the _DSD Device Graph UUID descriptor for a trace component, with
+ * a single GraphEntry (RISC-V Trace ACPI Graph UUID) containing a single
+ * directional Link to its sibling trace device.
+ *
+ * Cf UEFI DSD-Guide,
+ * https://github.com/UEFI/DSD-Guide/blob/main/dsd-guide.adoc#device-graph-uuid
+ * and Linux kernel drivers/acpi/property.c (acpi_add_graph_subnodes()).
+ */
+static void acpi_dsdt_add_trace_graph_dsd(Aml *dev, uint32_t direction,
+                                          const char *dest_path)
+{
+    Aml *link = aml_package(4);
+    aml_append(link, aml_int(0));                    /* SourcePortAddress */
+    aml_append(link, aml_int(0));               /* DestinationPortAddress */
+    aml_append(link, aml_name("%s", dest_path)); /* DestinationDeviceNameRef */
+    aml_append(link, aml_int(direction));
+
+    Aml *graph_entry = aml_package(4);
+    aml_append(graph_entry, aml_int(0));         /* GraphID */
+    aml_append(graph_entry, aml_touuid(RISCV_TRACE_GRAPH_UUID));
+    aml_append(graph_entry, aml_int(1));         /* NumberOfLinks */
+    aml_append(graph_entry, link);
+
+    Aml *descriptor = aml_package(3);
+    aml_append(descriptor, aml_int(0));          /* Revision */
+    aml_append(descriptor, aml_int(1));          /* NumberOfGraphs */
+    aml_append(descriptor, graph_entry);
+
+    Aml *dsd = aml_package(2);
+    aml_append(dsd, aml_touuid(ACPI_DEVICE_GRAPH_UUID));
+    aml_append(dsd, descriptor);
+
+    aml_append(dev, aml_name_decl("_DSD", dsd));
+}
+
+/*
+ * Add the SNK0 (RAM sink) and ENC0 (trace encoder) devices for one CPU,
+ * each pointing at the other via a Device Graph UUID _DSD, mirroring the
+ * device-tree in-ports/out-ports/endpoint topology create_fdt_rvtrace()
+ * describes for the same hardware. Trace hardware is optional: do nothing
+ * if this CPU has no trace encoder (e.g. under KVM).
+ */
+static void acpi_dsdt_add_cpu_trace(Aml *cpu_dev, Object *trencoder,
+                                    int cpu_index)
+{
+    g_autofree char *snk_path = NULL, *enc_path = NULL;
+    uint64_t enc_addr, snk_addr;
+    Aml *snk, *enc, *crs;
+
+    if (!trencoder) {
+        return;
+    }
+
+    enc_addr = object_property_get_uint(trencoder, "baseaddr", &error_abort);
+    snk_addr = object_property_get_uint(trencoder, "dest-baseaddr",
+                                        &error_abort);
+
+    snk_path = g_strdup_printf("\\_SB.C%.03X.SNK0", cpu_index);
+    enc_path = g_strdup_printf("\\_SB.C%.03X.ENC0", cpu_index);
+
+    snk = aml_device("SNK0");
+    aml_append(snk, aml_name_decl("_HID", aml_string(RISCV_TRACE_DEV_HID)));
+    acpi_dsdt_add_trace_graph_dsd(snk, ACPI_GRAPH_LINK_SLAVE, enc_path);
+    crs = aml_resource_template();
+    aml_append(crs, aml_memory32_fixed(snk_addr, RISCV_TRACE_REG_SIZE,
+                                       AML_READ_WRITE));
+    aml_append(snk, aml_name_decl("_CRS", crs));
+    aml_append(cpu_dev, snk);
+
+    enc = aml_device("ENC0");
+    aml_append(enc, aml_name_decl("_HID", aml_string(RISCV_TRACE_DEV_HID)));
+    acpi_dsdt_add_trace_graph_dsd(enc, ACPI_GRAPH_LINK_MASTER, snk_path);
+    crs = aml_resource_template();
+    aml_append(crs, aml_memory32_fixed(enc_addr, RISCV_TRACE_REG_SIZE,
+                                       AML_READ_WRITE));
+    aml_append(enc, aml_name_decl("_CRS", crs));
+    aml_append(cpu_dev, enc);
+}
+
 static void acpi_dsdt_add_cpus(Aml *scope, RISCVVirtState *s)
 {
     MachineClass *mc = MACHINE_GET_CLASS(s);
@@ -136,6 +247,10 @@ static void acpi_dsdt_add_cpus(Aml *scope, RISCVVirtState *s)
                                           aml_buffer(madt_buf->len,
                                           (uint8_t *)madt_buf->data)));
             g_array_free(madt_buf, true);
+
+            acpi_dsdt_add_cpu_trace(dev,
+                                   riscv_acpi_get_trencoder(s, ms, arch_ids, i),
+                                   i);
 
             aml_append(scope, dev);
     }
