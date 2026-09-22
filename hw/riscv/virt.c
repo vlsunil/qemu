@@ -1144,7 +1144,7 @@ static void create_fdt_iommu(RISCVVirtState *s, uint16_t bdf)
 
 static void create_fdt_rvtrace(RISCVVirtState *s)
 {
-    static const char * const tr_compat[2] = { "ventana,veyron-v2-trace",
+    static const char * const tr_compat[2] = { "qemu,trace-component",
                                                "riscv,trace-component" };
     g_autofree char *cpu_name = NULL, *ram_sink_name = NULL,
                     *trencoder_name = NULL, *ep = NULL;
@@ -1173,7 +1173,7 @@ static void create_fdt_rvtrace(RISCVVirtState *s)
             qemu_fdt_setprop_string_array(ms->fdt, ram_sink_name, "compatible",
                                           (char **)&tr_compat,
                                           ARRAY_SIZE(tr_compat));
-            qemu_fdt_setprop_phandle(ms->fdt, ram_sink_name, "cpu", cpu_name);
+            qemu_fdt_setprop_phandle(ms->fdt, ram_sink_name, "cpus", cpu_name);
             ep = g_strdup_printf("%s/in-ports/port/endpoint", ram_sink_name);
             qemu_fdt_add_path(ms->fdt, ep);
             rs_phandle = qemu_fdt_alloc_phandle(ms->fdt);
@@ -1190,7 +1190,7 @@ static void create_fdt_rvtrace(RISCVVirtState *s)
             qemu_fdt_setprop_string_array(ms->fdt, trencoder_name, "compatible",
                                           (char **)&tr_compat,
                                           ARRAY_SIZE(tr_compat));
-            qemu_fdt_setprop_phandle(ms->fdt, trencoder_name, "cpu", cpu_name);
+            qemu_fdt_setprop_phandle(ms->fdt, trencoder_name, "cpus", cpu_name);
             ep = g_strdup_printf("%s/out-ports/port/endpoint", trencoder_name);
             qemu_fdt_add_path(ms->fdt, ep);
             qemu_fdt_setprop_cell(ms->fdt, ep, "remote-endpoint", rs_phandle);
