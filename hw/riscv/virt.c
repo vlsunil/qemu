@@ -146,6 +146,21 @@ static void virt_flash_map(RISCVVirtState *s,
                          sysmem, VIRT_FLASH_SECTOR_SIZE);
 }
 
+unsigned int virt_get_caches(CPUCoreCaches *caches)
+{
+    RISCVCPU *cpu = RISCV_CPU(qemu_get_cpu(0));
+    RISCVCPUClass *rcc = RISCV_CPU_GET_CLASS(cpu);
+    const RISCVCPUDef *def = rcc->def;
+
+    if (!def->cache_desc || !def->num_cache_desc) {
+        return 0;
+    }
+
+    g_assert(def->num_cache_desc <= CPU_MAX_CACHES);
+    memcpy(caches, def->cache_desc, def->num_cache_desc * sizeof(*caches));
+    return def->num_cache_desc;
+}
+
 static void create_fdt_socket_plic(RISCVVirtState *s,
                                    int socket,
                                    uint32_t *phandle, uint32_t *intc_phandles,
@@ -1145,6 +1160,12 @@ static void virt_machine_class_init(ObjectClass *oc, const void *data)
     mc->cpu_index_to_instance_props = riscv_numa_cpu_index_to_props;
     mc->get_default_cpu_node_id = riscv_numa_get_default_cpu_node_id;
     mc->numa_mem_supported = true;
+    mc->smp_props.clusters_supported = true;
+    mc->smp_props.cache_supported[CACHE_LEVEL_AND_TYPE_L1D] = true;
+    mc->smp_props.cache_supported[CACHE_LEVEL_AND_TYPE_L1I] = true;
+    mc->smp_props.cache_supported[CACHE_LEVEL_AND_TYPE_L2] = true;
+    mc->smp_props.cache_supported[CACHE_LEVEL_AND_TYPE_L3] = true;
+
     /* platform instead of architectural choice */
     mc->cpu_cluster_has_numa_boundary = true;
     mc->default_ram_id = "riscv_virt_board.ram";
