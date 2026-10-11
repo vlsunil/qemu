@@ -123,8 +123,12 @@ enum {
 
 #define RISCV_VIRT_UART_BASE_BAUD  230400
 
+#define CPU_MAX_CACHES 16
+
 bool virt_is_iommu_sys_enabled(RISCVVirtState *s);
 void riscv_virt_acpi_setup(RISCVVirtState *vms);
+
+unsigned int virt_get_caches(CPUCoreCaches *caches);
 
 /*
  * The virt machine physical address space used by some of the devices
