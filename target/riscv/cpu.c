@@ -3291,6 +3291,11 @@ static void riscv_cpu_class_base_init(ObjectClass *c, const void *data)
         }
         mcc->def->misa_ext |= def->misa_ext;
 
+        if (def->cache_desc) {
+            mcc->def->cache_desc = def->cache_desc;
+            mcc->def->num_cache_desc = def->num_cache_desc;
+        }
+
         riscv_cpu_cfg_merge(&mcc->def->cfg, &def->cfg);
 
 #if defined(CONFIG_TCG) && !defined(CONFIG_USER_ONLY)

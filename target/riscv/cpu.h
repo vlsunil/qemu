@@ -616,6 +616,8 @@ typedef struct RISCVCPUDef {
 #endif
     /* This is just a setter for env->num_triggers.  */
     uint32_t num_triggers;
+    const CPUCoreCaches *cache_desc;
+    unsigned int num_cache_desc;
 } RISCVCPUDef;
 
 /**
