@@ -257,3 +257,33 @@ Then launch QEMU with some additional arguments to link a TPM device to the back
 
 The TPM device can be seen in the memory tree and the generated device
 tree and should be accessible from the guest software.
+
+SMP cache topology
+------------------
+
+The ``virt`` machine accepts ``smp-cache`` properties to describe which CPUs
+share each cache. Set a cache and its sharing topology using the same index:
+
+.. code-block:: text
+
+  smp-cache.<index>.cache=<cache>
+  smp-cache.<index>.topology=<topology>
+
+The ``cache`` value can be ``l1d`` (L1 data), ``l1i`` (L1 instruction),
+``l2`` (unified L2), or ``l3`` (unified L3). The ``topology`` value identifies
+the CPU topology level whose CPUs share that cache. For ``virt``, use
+``core``, ``cluster``, or ``socket`` as appropriate to the ``-smp``
+configuration. Thread level cache topology is not currently accepted.
+
+These properties describe cache sharing; they do not set cache size or
+geometry. The selected CPU model must provide cache descriptors for the
+cache details to appear in the ACPI PPTT.
+
+For example, this configures separate L1 data and instruction caches per
+core, and a unified L2 cache shared by the cores in each cluster:
+
+.. code-block:: bash
+
+  $ qemu-system-riscv64 \
+      -machine virt,acpi=on,smp-cache.0.cache=l1d,smp-cache.0.topology=core,smp-cache.1.cache=l1i,smp-cache.1.topology=core,smp-cache.2.cache=l2,smp-cache.2.topology=cluster \
+      -smp 8,sockets=1,clusters=2,cores=4
